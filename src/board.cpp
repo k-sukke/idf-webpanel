@@ -20,13 +20,26 @@ std::string toString(const JsonDocument &doc) {
 
 Cards::Cards(std::initializer_list<Card> items) : cards{}, count(0) {
   for (const Card &card : items) {
-    if (count >= MAX_CARDS) {
-      break;
-    }
-    cards[count] = card;
-    cards[count].value = 0.0f;
-    ++count;
+    add(card, nullptr);
   }
+}
+
+Cards::Cards(std::initializer_list<Section> sections) : cards{}, count(0) {
+  for (const Section &section : sections) {
+    for (const Card &card : section.cards) {
+      add(card, section.title);
+    }
+  }
+}
+
+void Cards::add(const Card &card, const char *section) {
+  if (count >= MAX_CARDS) {
+    return;
+  }
+  cards[count] = card;
+  cards[count].value = 0.0f;
+  cards[count].section = section;
+  ++count;
 }
 
 bool Cards::update(const char *id, float value, const char *text) {
@@ -64,6 +77,9 @@ std::string Board::serializeLayout() const {
     obj["title"] = card.title;
     obj["unit"] = card.unit;
     obj["decimals"] = card.decimals;
+    if (card.section != nullptr) {
+      obj["section"] = card.section;
+    }
   }
   return toString(doc);
 }

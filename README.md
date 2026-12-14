@@ -63,6 +63,18 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
+Group cards under headings with sections:
+
+```cpp
+panel::Board s_panel = panel::Board{
+    "Sample Board",
+    {
+        panel::Section{"Environment", {{"t_1", "Temperature", "°C", 1}, {"h_1", "Humidity", "%", 1}}},
+        panel::Section{"Power", {{"v_1", "Voltage", "V", 1}, {"i_1", "Current", "A", 1}}},
+    },
+};
+```
+
 ### Updating values
 
 Push new readings by card id (here, once per second with dummy values):

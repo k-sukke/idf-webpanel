@@ -55,6 +55,13 @@
       line-height: 1.6;
     }
 
+    h2 {
+      margin: 2rem 0 0.85rem;
+      color: var(--muted);
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
     .metrics {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -113,14 +120,33 @@
       <h1 id="title"></h1>
     </header>
 
-    <section class="metrics" id="metrics" aria-label="Metrics"></section>
+    <div id="sections"></div>
   </main>
 
   <script>
     const titleEl = document.getElementById("title");
-    const metricsEl = document.getElementById("metrics");
+    const sectionsEl = document.getElementById("sections");
+    let currentSection; // { title, gridEl } cards are being added to
     const valueEls = new Map();
     const decimalsById = new Map();
+
+    function ensureSection(title) {
+      if (currentSection && currentSection.title === title) return currentSection.gridEl;
+
+      const section = document.createElement("section");
+      section.setAttribute("aria-label", title || "Metrics");
+      if (title) {
+        const heading = document.createElement("h2");
+        heading.textContent = title;
+        section.append(heading);
+      }
+      const gridEl = document.createElement("div");
+      gridEl.className = "metrics";
+      section.append(gridEl);
+      sectionsEl.append(section);
+      currentSection = { title, gridEl };
+      return gridEl;
+    }
 
     function ensureMetricCard(metric) {
       let valueEl = valueEls.get(metric.id);
@@ -146,7 +172,7 @@
 
       valueWrap.append(valueEl, unit);
       article.append(label, valueWrap);
-      metricsEl.append(article);
+      ensureSection(metric.section ?? "").append(article);
       valueEls.set(metric.id, valueEl);
       return valueEl;
     }
