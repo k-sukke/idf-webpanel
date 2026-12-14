@@ -1,5 +1,7 @@
 #include "webpanel.hpp"
 
+#include <string>
+
 #include <esp_http_server.h>
 #include <esp_log.h>
 #include <mdns.h>
@@ -30,30 +32,22 @@ esp_err_t handle_index(httpd_req_t *req) {
                          len);
 }
 
-esp_err_t handle_layout(httpd_req_t *req) {
-  char body[512];
-  const size_t n = s_board->serializeLayout(body, sizeof(body));
-  if (n == 0 || n >= sizeof(body)) {
+esp_err_t send_json(httpd_req_t *req, const std::string &body) {
+  if (body.empty()) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                        "layout serialize failed");
+                        "serialize failed");
     return ESP_FAIL;
   }
-
   httpd_resp_set_type(req, "application/json");
-  return httpd_resp_send(req, body, n);
+  return httpd_resp_send(req, body.data(), body.size());
+}
+
+esp_err_t handle_layout(httpd_req_t *req) {
+  return send_json(req, s_board->serializeLayout());
 }
 
 esp_err_t handle_metrics(httpd_req_t *req) {
-  char body[256];
-  const size_t n = s_board->serializeValues(body, sizeof(body));
-  if (n == 0 || n >= sizeof(body)) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                        "metrics serialize failed");
-    return ESP_FAIL;
-  }
-
-  httpd_resp_set_type(req, "application/json");
-  return httpd_resp_send(req, body, n);
+  return send_json(req, s_board->serializeValues());
 }
 
 void server_setup() {

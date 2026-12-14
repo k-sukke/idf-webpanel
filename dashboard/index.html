@@ -13,6 +13,12 @@
       --accent: #3d9cf0;
       --panel: color-mix(in srgb, #1a2330 88%, transparent);
       --line: color-mix(in srgb, var(--fg) 12%, transparent);
+      /* Overwritten by "style" in /api/layout */
+      --value-size: 44px;
+      --label-size: 14px;
+      --card-width: 240px;
+      --card-padding: 20px;
+      --page-width: 640px;
     }
 
     * {
@@ -34,7 +40,7 @@
     }
 
     main {
-      width: min(100%, 40rem);
+      width: min(100%, var(--page-width));
     }
 
     header {
@@ -55,47 +61,53 @@
       line-height: 1.6;
     }
 
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1rem;
+    h2 {
+      margin: 2rem 0 0.85rem;
+      color: var(--muted);
+      font-size: calc(var(--label-size) * 1.25);
+      font-weight: 600;
     }
 
-    @media (max-width: 520px) {
-      .metrics {
-        grid-template-columns: 1fr;
-      }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-width)), 1fr));
+      gap: calc(var(--card-padding) * 0.8);
     }
 
     .metric {
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 0.75rem;
-      padding: 1.25rem 1.35rem 1.4rem;
+      padding: var(--card-padding);
       backdrop-filter: blur(8px);
     }
 
     .metric-label {
       margin: 0;
       color: var(--muted);
-      font-size: 0.875rem;
+      font-size: var(--label-size);
       letter-spacing: 0.02em;
     }
 
     .metric-value {
-      margin: 0.65rem 0 0;
+      margin: calc(var(--label-size) * 0.75) 0 0;
       font-variant-numeric: tabular-nums;
-      font-size: clamp(2rem, 6vw, 2.75rem);
+      font-size: clamp(min(2rem, var(--value-size)), 6vw, var(--value-size));
       font-weight: 600;
       letter-spacing: -0.03em;
       line-height: 1;
       transition: color 180ms ease;
     }
 
+    .metric-text {
+      font-size: calc(var(--value-size) * 0.64);
+      letter-spacing: 0;
+    }
+
     .metric-unit {
       margin-left: 0.35rem;
       color: var(--muted);
-      font-size: 0.95rem;
+      font-size: calc(var(--label-size) * 1.1);
       font-weight: 500;
       letter-spacing: 0;
     }
@@ -108,14 +120,33 @@
       <h1 id="title"></h1>
     </header>
 
-    <section class="metrics" id="metrics" aria-label="Metrics"></section>
+    <div id="sections"></div>
   </main>
 
   <script>
     const titleEl = document.getElementById("title");
-    const metricsEl = document.getElementById("metrics");
+    const sectionsEl = document.getElementById("sections");
+    let currentSection; // { title, gridEl } cards are being added to
     const valueEls = new Map();
     const decimalsById = new Map();
+
+    function ensureSection(title) {
+      if (currentSection && currentSection.title === title) return currentSection.gridEl;
+
+      const section = document.createElement("section");
+      section.setAttribute("aria-label", title || "Metrics");
+      if (title) {
+        const heading = document.createElement("h2");
+        heading.textContent = title;
+        section.append(heading);
+      }
+      const gridEl = document.createElement("div");
+      gridEl.className = "metrics";
+      section.append(gridEl);
+      sectionsEl.append(section);
+      currentSection = { title, gridEl };
+      return gridEl;
+    }
 
     function ensureMetricCard(metric) {
       let valueEl = valueEls.get(metric.id);
@@ -141,7 +172,7 @@
 
       valueWrap.append(valueEl, unit);
       article.append(label, valueWrap);
-      metricsEl.append(article);
+      ensureSection(metric.section ?? "").append(article);
       valueEls.set(metric.id, valueEl);
       return valueEl;
     }
@@ -149,6 +180,9 @@
     function applyLayout(data) {
       titleEl.textContent = data.title;
       document.title = data.title;
+      for (const [name, px] of Object.entries(data.style ?? {})) {
+        document.documentElement.style.setProperty(`--${name}`, `${px}px`);
+      }
       for (const metric of data.metrics) {
         ensureMetricCard(metric);
         const decimals = Number.isFinite(metric.decimals) ? metric.decimals : 1;
@@ -161,7 +195,9 @@
         const valueEl = valueEls.get(metric.id);
         if (!valueEl) continue;
         const decimals = decimalsById.get(metric.id) ?? 1;
-        valueEl.textContent = Number(metric.value).toFixed(decimals);
+        const isText = typeof metric.text === "string";
+        valueEl.classList.toggle("metric-text", isText);
+        valueEl.textContent = isText ? metric.text : Number(metric.value).toFixed(decimals);
       }
     }
 

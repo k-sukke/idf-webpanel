@@ -8,49 +8,74 @@
 namespace panel {
 namespace {
 std::mutex s_mutex;
+
+std::string toString(const JsonDocument &doc) {
+  std::string json;
+  if (!doc.overflowed()) {
+    serializeJson(doc, json);
+  }
+  return json;
+}
 }
 
 Cards::Cards(std::initializer_list<Card> items) : cards{}, count(0) {
   for (const Card &card : items) {
-    if (count >= MAX_CARDS) {
-      break;
-    }
-    cards[count] = card;
-    cards[count].value = 0.0f;
-    ++count;
+    add(card, nullptr);
   }
 }
 
-bool Cards::update(const char *id, float value) {
-  if (id == nullptr) {
+Cards::Cards(std::initializer_list<Section> sections) : cards{}, count(0) {
+  for (const Section &section : sections) {
+    for (const Card &card : section.cards) {
+      add(card, section.title);
+    }
+  }
+}
+
+void Cards::add(const Card &card, const char *section) {
+  if (count >= MAX_CARDS) {
+    return;
+  }
+  cards[count] = card;
+  cards[count].value = 0.0f;
+  cards[count].section = section;
+  ++count;
+}
+
+bool Cards::update(const char *id, float value, const char *text) {
+  if (id == nullptr || text == nullptr) {
     return false;
   }
 
   std::lock_guard<std::mutex> lock(s_mutex);
-  bool found = false;
   for (size_t i = 0; i < count; ++i) {
     if (cards[i].id != nullptr && std::strcmp(cards[i].id, id) == 0) {
       cards[i].value = value;
-      found = true;
-      break;
+      cards[i].text = text;
+      return true;
     }
   }
-  return found;
+  return false;
 }
 
 bool Board::updateCard(const char *id, float value) {
-  return cards.update(id, value);
+  return cards.update(id, value, "");
 }
 
-size_t Board::serializeLayout(char *buffer, size_t size) const {
-  if (buffer == nullptr || size == 0 || title == nullptr) {
-    return 0;
-  }
+bool Board::updateCardText(const char *id, const char *text) {
+  return cards.update(id, 0.0f, text);
+}
 
+std::string Board::serializeLayout() const {
   JsonDocument doc;
-  JsonObject root = doc.to<JsonObject>();
-  root["title"] = title;
-  JsonArray arr = root["metrics"].to<JsonArray>();
+  doc["title"] = title;
+  JsonObject sizes = doc["style"].to<JsonObject>();
+  sizes["value-size"] = style.value_size;
+  sizes["label-size"] = style.label_size;
+  sizes["card-width"] = style.card_width;
+  sizes["card-padding"] = style.card_padding;
+  sizes["page-width"] = style.page_width;
+  JsonArray arr = doc["metrics"].to<JsonArray>();
   for (size_t i = 0; i < cards.count; ++i) {
     const Card &card = cards.cards[i];
     JsonObject obj = arr.add<JsonObject>();
@@ -58,37 +83,29 @@ size_t Board::serializeLayout(char *buffer, size_t size) const {
     obj["title"] = card.title;
     obj["unit"] = card.unit;
     obj["decimals"] = card.decimals;
-  }
-
-  return serializeJson(doc, buffer, size);
-}
-
-size_t Board::serializeValues(char *buffer, size_t size) const {
-  if (buffer == nullptr || size == 0) {
-    return 0;
-  }
-
-  float values[MAX_CARDS];
-  const char *ids[MAX_CARDS];
-  size_t n = 0;
-
-  {
-    std::lock_guard<std::mutex> lock(s_mutex);
-    n = cards.count;
-    for (size_t i = 0; i < n; ++i) {
-      ids[i] = cards.cards[i].id;
-      values[i] = cards.cards[i].value;
+    if (card.section != nullptr) {
+      obj["section"] = card.section;
     }
   }
+  return toString(doc);
+}
 
+std::string Board::serializeValues() const {
   JsonDocument doc;
   JsonArray arr = doc["metrics"].to<JsonArray>();
-  for (size_t i = 0; i < n; ++i) {
-    JsonObject obj = arr.add<JsonObject>();
-    obj["id"] = ids[i];
-    obj["value"] = values[i];
+  {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    for (size_t i = 0; i < cards.count; ++i) {
+      const Card &card = cards.cards[i];
+      JsonObject obj = arr.add<JsonObject>();
+      obj["id"] = card.id;
+      if (card.text.empty()) {
+        obj["value"] = card.value;
+      } else {
+        obj["text"] = card.text;
+      }
+    }
   }
-
-  return serializeJson(doc, buffer, size);
+  return toString(doc);
 }
 } // namespace panel
