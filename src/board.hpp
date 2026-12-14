@@ -54,7 +54,7 @@ public:
   bool updateCard(const char *id, float value);
   /// Show a text (e.g. "OK") instead of a number. The text is copied
   bool updateCardText(const char *id, const char *text);
-  /// JSON for the dashboard. Empty when out of memory
+  /// JSON for the dashboard. Empty when the document could not be built
   std::string serializeLayout() const;
   std::string serializeValues() const;
 
