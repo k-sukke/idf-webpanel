@@ -69,6 +69,12 @@ bool Board::updateCardText(const char *id, const char *text) {
 std::string Board::serializeLayout() const {
   JsonDocument doc;
   doc["title"] = title;
+  JsonObject sizes = doc["style"].to<JsonObject>();
+  sizes["value-size"] = style.value_size;
+  sizes["label-size"] = style.label_size;
+  sizes["card-width"] = style.card_width;
+  sizes["card-padding"] = style.card_padding;
+  sizes["page-width"] = style.page_width;
   JsonArray arr = doc["metrics"].to<JsonArray>();
   for (size_t i = 0; i < cards.count; ++i) {
     const Card &card = cards.cards[i];

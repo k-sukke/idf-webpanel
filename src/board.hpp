@@ -29,6 +29,15 @@ struct Section {
   std::vector<Card> cards;
 };
 
+/// Sizes in pixels, shared by all cards
+struct Style {
+  uint16_t value_size = 44;   // numbers. Text values are drawn at 64% of this
+  uint16_t label_size = 14;   // card titles. Units and headings scale with it
+  uint16_t card_width = 240;  // minimum. Cards stretch to fill the row
+  uint16_t card_padding = 20; // inside a card. The gap between cards scales too
+  uint16_t page_width = 640;  // maximum. Wider pages fit more cards in a row
+};
+
 class Cards {
   friend class Board;
 
@@ -57,6 +66,8 @@ public:
   /// JSON for the dashboard. Empty when the document could not be built
   std::string serializeLayout() const;
   std::string serializeValues() const;
+
+  Style style; // set before panel::init()
 
 private:
   const char *title;

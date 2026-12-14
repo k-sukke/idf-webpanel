@@ -75,6 +75,18 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
+Adjust the sizes of all cards at once with `style` (in pixels, set before `panel::init`):
+
+```cpp
+s_panel.style = {
+    .value_size = 32,   // numbers
+    .label_size = 13,   // titles, units and headings
+    .card_width = 200,  // minimum width
+    .card_padding = 14,
+    .page_width = 1200, // maximum width
+};
+```
+
 ### Updating values
 
 Push new readings by card id (here, once per second with dummy values):
