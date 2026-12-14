@@ -1,10 +1,10 @@
 ## IDF Component Manager
-version: "0.1.0"
+version: "0.0.4"
 description: "Simple HTTP metrics dashboard for ESP-IDF with mDNS discovery"
-url: "https://github.com/kei-abe/idf-webpanel"
-repository: "https://github.com/kei-abe/idf-webpanel.git"
-issues: "https://github.com/kei-abe/idf-webpanel/issues"
-documentation: "https://github.com/kei-abe/idf-webpanel#readme"
+url: "https://github.com/k-sukke/idf-webpanel"
+repository: "https://github.com/k-sukke/idf-webpanel.git"
+issues: "https://github.com/k-sukke/idf-webpanel/issues"
+documentation: "https://github.com/k-sukke/idf-webpanel#readme"
 license: "MIT"
 maintainers:
   - "Keisuke Abe <abe.keisuke00@gmail.com>"
@@ -17,6 +17,9 @@ tags:
 files:
   use_gitignore: true
   exclude:
+    # use_gitignore drops the default excludes
+    - ".git/**/*"
+    - "dist/**/*"
     - ".devcontainer/**/*"
     - ".clangd"
 dependencies:

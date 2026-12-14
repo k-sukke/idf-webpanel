@@ -41,6 +41,9 @@ managed_components/
 # If ESP-IDF tools are installed/referenced locally to the project
 .espressif/
 
+# Contains paths that depend on where this repository and ESP-IDF are
+examples/**/dependencies.lock
+
 # CMake generated files
 CMakeCache.txt
 CMakeFiles/

@@ -1,11 +1,25 @@
 # idf-webpanel
-![Sample Board dashboard](https://raw.githubusercontent.com/kei-abe/idf-webpanel/v0.0.2/docs/sample.png)
+![Sample Board dashboard](https://raw.githubusercontent.com/k-sukke/idf-webpanel/v0.0.2/docs/sample.png)
 
 A simple metrics panel for ESP-IDF.
 
+- Cards, headings and sizes are declared in C++. No HTML or JavaScript to write.
+- The page is served from the ESP at `http://<hostname>.local/` and refreshes every second.
+- There is no authentication: anyone on the same network can see the page.
+
+See [CHANGELOG.md](https://github.com/k-sukke/idf-webpanel/blob/main/CHANGELOG.md) for the changes in each version.
+
+## Installation
+
+```bash
+idf.py add-dependency "kei-abe/webpanel^0.0.4"
+```
+
+Initialize NVS, `esp_netif` and the default event loop, then call `panel::init` once. The panel does not set up Wi-Fi; see `examples/panel/main/main.cpp`.
+
 ## Quick start (`examples/panel`)
 
-Build and flash `examples/panel` to run the sample dashboard.
+Clone [this repository](https://github.com/k-sukke/idf-webpanel), then build and flash `examples/panel` to run the sample dashboard.
 
 ### 1. Configure Wi-Fi in sdkconfig
 
@@ -63,6 +77,10 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
+A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+
+#### Headings
+
 Group cards under headings with sections:
 
 ```cpp
@@ -74,6 +92,8 @@ panel::Board s_panel = panel::Board{
     },
 };
 ```
+
+#### Sizes
 
 Pass a `Style` last to set the sizes of all cards at once (in pixels). Omitted fields keep their defaults:
 
@@ -110,7 +130,5 @@ Use `updateCardText` to show a text instead of a number:
 ```cpp
 s_panel.updateCardText("state", "Running");
 ```
-
-A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
 
 `panel::init("sample", s_panel)` starts the HTTP server and mDNS at `http://sample.local/`.
