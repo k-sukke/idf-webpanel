@@ -92,6 +92,11 @@
       transition: color 180ms ease;
     }
 
+    .metric-text {
+      font-size: 1.75rem;
+      letter-spacing: 0;
+    }
+
     .metric-unit {
       margin-left: 0.35rem;
       color: var(--muted);
@@ -161,7 +166,9 @@
         const valueEl = valueEls.get(metric.id);
         if (!valueEl) continue;
         const decimals = decimalsById.get(metric.id) ?? 1;
-        valueEl.textContent = Number(metric.value).toFixed(decimals);
+        const isText = typeof metric.text === "string";
+        valueEl.classList.toggle("metric-text", isText);
+        valueEl.textContent = isText ? metric.text : Number(metric.value).toFixed(decimals);
       }
     }
 

@@ -74,4 +74,12 @@ s_panel.updateCard("v_1", static_cast<float>(tick % 100));
 s_panel.updateCard("i_1", static_cast<float>(tick % 100));
 ```
 
+Use `updateCardText` to show a text instead of a number:
+
+```cpp
+s_panel.updateCardText("state", "Running");
+```
+
+A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+
 `panel::init("sample", s_panel)` starts the HTTP server and mDNS at `http://sample.local/`.
