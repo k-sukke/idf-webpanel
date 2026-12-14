@@ -59,11 +59,9 @@ http://sample.local/
 
 ## What the sample does
 
-`examples/panel/main/main.cpp` declares the dashboard layout and feeds live values into it.
+`examples/panel/main/main.cpp` shows four cards and updates them once per second with dummy values.
 
-### Declarative UI
-
-Define a `Board` with cards (id, title, unit, decimals):
+**1. Declare the dashboard.** Each card has an id, title, unit, and number of decimals:
 
 ```cpp
 panel::Board s_panel = panel::Board{
@@ -77,11 +75,33 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
-A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+**2. Start the server.** Once the network is up, start the HTTP server and mDNS at `http://sample.local/`:
 
-#### Headings
+```cpp
+panel::init("sample", s_panel);
+```
 
-Group cards under headings with sections:
+**3. Update the values.** Push new readings by card id, from any task:
+
+```cpp
+s_panel.updateCard("t_1", static_cast<float>(tick % 100));
+```
+
+## Customizing the dashboard
+
+These features are not used in the sample. A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+
+### Text values
+
+Use `updateCardText` to show text instead of a number:
+
+```cpp
+s_panel.updateCardText("state", "Running");
+```
+
+### Sections
+
+Group cards under headings with `panel::Section`:
 
 ```cpp
 panel::Board s_panel = panel::Board{
@@ -93,9 +113,9 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
-#### Sizes
+### Sizes
 
-Pass a `Style` last to set the sizes of all cards at once (in pixels). Omitted fields keep their defaults:
+Pass a `panel::Style` as the last argument to resize all cards at once. Omitted fields keep their defaults:
 
 ```cpp
 panel::Board s_panel = panel::Board{
@@ -104,31 +124,14 @@ panel::Board s_panel = panel::Board{
         {"t_1", "T 1 Temperature", "°C", 1},
         {"h_1", "H 1 Humidity", "%", 1},
     },
-    panel::Style{
-        .value_size = 32,   // numbers
-        .label_size = 13,   // titles, units and headings
-        .card_width = 200,  // minimum width
-        .card_padding = 14,
-        .page_width = 1200, // maximum width
-    },
+    panel::Style{.value_size = 32, .card_width = 200},
 };
 ```
 
-### Updating values
-
-Push new readings by card id (here, once per second with dummy values):
-
-```cpp
-s_panel.updateCard("t_1", static_cast<float>(tick % 100));
-s_panel.updateCard("h_1", static_cast<float>(tick % 100));
-s_panel.updateCard("v_1", static_cast<float>(tick % 100));
-s_panel.updateCard("i_1", static_cast<float>(tick % 100));
-```
-
-Use `updateCardText` to show a text instead of a number:
-
-```cpp
-s_panel.updateCardText("state", "Running");
-```
-
-`panel::init("sample", s_panel)` starts the HTTP server and mDNS at `http://sample.local/`.
+| Field | Default (px) | Description |
+| --- | --- | --- |
+| `value_size` | 44 | Numbers; text values are drawn at 64% of this |
+| `label_size` | 14 | Card titles; units and headings scale with it |
+| `card_width` | 240 | Minimum card width; cards stretch to fill the row |
+| `card_padding` | 20 | Padding inside a card; the gap between cards scales with it |
+| `page_width` | 640 | Maximum page width; wider pages fit more cards in a row |
