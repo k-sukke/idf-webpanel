@@ -75,15 +75,22 @@ panel::Board s_panel = panel::Board{
 };
 ```
 
-Adjust the sizes of all cards at once with `style` (in pixels, set before `panel::init`):
+Pass a `Style` last to set the sizes of all cards at once (in pixels). Omitted fields keep their defaults:
 
 ```cpp
-s_panel.style = {
-    .value_size = 32,   // numbers
-    .label_size = 13,   // titles, units and headings
-    .card_width = 200,  // minimum width
-    .card_padding = 14,
-    .page_width = 1200, // maximum width
+panel::Board s_panel = panel::Board{
+    "Sample Board",
+    {
+        {"t_1", "T 1 Temperature", "°C", 1},
+        {"h_1", "H 1 Humidity", "%", 1},
+    },
+    panel::Style{
+        .value_size = 32,   // numbers
+        .label_size = 13,   // titles, units and headings
+        .card_width = 200,  // minimum width
+        .card_padding = 14,
+        .page_width = 1200, // maximum width
+    },
 };
 ```
 

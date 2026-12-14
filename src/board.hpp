@@ -55,10 +55,11 @@ private:
 
 class Board {
 public:
-  Board(const char *title, std::initializer_list<Card> cards)
-      : title(title), cards(cards) {}
-  Board(const char *title, std::initializer_list<Section> sections)
-      : title(title), cards(sections) {}
+  Board(const char *title, std::initializer_list<Card> cards, Style style = {})
+      : title(title), cards(cards), style(style) {}
+  Board(const char *title, std::initializer_list<Section> sections,
+        Style style = {})
+      : title(title), cards(sections), style(style) {}
   /// Show a number, formatted with the card's decimals
   bool updateCard(const char *id, float value);
   /// Show a text (e.g. "OK") instead of a number. The text is copied
@@ -67,10 +68,9 @@ public:
   std::string serializeLayout() const;
   std::string serializeValues() const;
 
-  Style style; // set before panel::init()
-
 private:
   const char *title;
   Cards cards;
+  Style style;
 };
 } // namespace panel
