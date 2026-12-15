@@ -61,7 +61,7 @@ http://sample.local/
 
 `examples/panel/main/main.cpp` shows five cards and updates them once per second with dummy values.
 
-**1. Declare the dashboard.** A `panel::Board<T>` keeps one `T`, such as a struct of readings, and every card reads its value from it. Each card has a title, unit, number of decimals, and the member it shows:
+**1. Declare the dashboard.** A `panel::Board<T>` keeps one `T`, such as a struct of readings, and every card reads its value from it. Each card has a title, unit, number of decimals, and a lambda that returns the value from the `T`:
 
 ```cpp
 struct Readings {
@@ -75,16 +75,16 @@ struct Readings {
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, &Readings::temperature},
-        {"H 1 Humidity", "%", 1, &Readings::humidity},
-        {"V 1 Voltage", "V", 1, &Readings::voltage},
-        {"I 1 Current", "A", 1, &Readings::current},
-        {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
+        {"T 1 Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
+        {"V 1 Voltage", "V", 1, [](const Readings &r) { return r.voltage; }},
+        {"I 1 Current", "A", 1, [](const Readings &r) { return r.current; }},
+        {"State", [](const Readings &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 ```
 
-A card reads a member (`&Readings::temperature`) or calls a lambda that takes the `T` and returns the value. A card with only a title and a source shows text. Mistyped members are compile errors.
+A card with only a title and a lambda shows text. Mistyped fields are compile errors.
 
 **2. Start the server.** Once the network is up, start the HTTP server and mDNS at `http://sample.local/`:
 
@@ -107,16 +107,16 @@ Cards read the `T` only when the page asks for values, about once per second.
 
 These features are not used in the sample.
 
-### Card sources
+### Card lambdas
 
-| Card | Source returns |
+| Card | Lambda returns |
 | --- | --- |
-| Number: `{title, unit, decimals, source}` | Anything that converts to `float` (`int`, `bool`, ...) |
-| Text: `{title, source}` | `const char *`, a `char` array or `std::string` |
+| Number: `{title, unit, decimals, lambda}` | Anything that converts to `float` (`int`, `bool`, ...) |
+| Text: `{title, lambda}` | `const char *`, a `char` array or `std::string` |
 
-The source is a data member pointer or a lambda. A lambda must not capture anything; a capture is a compile error. Read other state by putting it in the `T`.
+The lambda takes the `T` and must not capture anything; a capture is a compile error. Read other state by putting it in the `T`. Naming the type (`const Readings &r`) rather than `auto &r` lets the editor complete the fields.
 
-A source may return a `std::optional`: the card shows "—" while it is empty, for example before a sensor's first reading. A null `const char *` and a number that is not finite (NaN, infinity) also show "—".
+A lambda may return a `std::optional`: the card shows "—" while it is empty, for example before a sensor's first reading. A null `const char *` and a number that is not finite (NaN, infinity) also show "—".
 
 ```cpp
 struct Readings {
@@ -127,12 +127,12 @@ struct Readings {
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"Temperature", "°C", 1, &Readings::temperature},
-        {"Temperature", "°F", 1, [](auto &r) -> std::optional<float> {
+        {"Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"Temperature", "°F", 1, [](const Readings &r) -> std::optional<float> {
            if (!r.temperature) return std::nullopt;
            return *r.temperature * 1.8f + 32.0f;
          }},
-        {"Firmware", &Readings::firmware},
+        {"Firmware", [](const Readings &r) { return r.firmware; }},
     },
 };
 ```
@@ -159,18 +159,18 @@ Panel s_panel{
     "Sample Board",
     {
         Panel::Section{"Environment", {
-            {"Temperature", "°C", 1, &Readings::temperature},
-            {"Humidity", "%", 1, &Readings::humidity},
+            {"Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+            {"Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
         }},
         Panel::Section{"Power", {
-            {"Voltage", "V", 1, &Readings::voltage},
-            {"Current", "A", 1, &Readings::current},
+            {"Voltage", "V", 1, [](const Readings &r) { return r.voltage; }},
+            {"Current", "A", 1, [](const Readings &r) { return r.current; }},
         }},
     },
 };
 ```
 
-When the `T` nests structs, pass a member before the cards. The cards then name that member's fields, the same way as cards of a flat `T`:
+When the `T` nests structs, a lambda reads nested fields directly:
 
 ```cpp
 struct Temperatures {
@@ -189,17 +189,15 @@ Panel s_panel{
     "C2000",
     {
         Panel::Section{"System", {
-            {"Link", [](auto &t) { return t.link_ok ? "OK" : "Lost"; }},
+            {"Link", [](const Telemetry &t) { return t.link_ok ? "OK" : "Lost"; }},
         }},
-        Panel::Section{"Temperatures", &Telemetry::temperatures, {
-            {"Heatsink", "°C", 0, &Temperatures::heatsink},
-            {"Transformer", "°C", 0, &Temperatures::transformer},
+        Panel::Section{"Temperatures", {
+            {"Heatsink", "°C", 0, [](const Telemetry &t) { return t.temperatures.heatsink; }},
+            {"Transformer", "°C", 0, [](const Telemetry &t) { return t.temperatures.transformer; }},
         }},
     },
 };
 ```
-
-A lambda in such a section takes the member: `[](auto &temps) { ... }`. A section reads one level down; for deeper fields, use a lambda.
 
 ### Sizes
 
@@ -209,8 +207,8 @@ Pass a `panel::Style` as the last argument to resize all cards at once. Omitted 
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, &Readings::temperature},
-        {"H 1 Humidity", "%", 1, &Readings::humidity},
+        {"T 1 Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
     },
     panel::Style{.value_size = 32, .card_width = 200},
 };

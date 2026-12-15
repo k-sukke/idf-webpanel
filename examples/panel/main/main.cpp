@@ -22,11 +22,11 @@ struct Readings {
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, &Readings::temperature},
-        {"H 1 Humidity", "%", 1, &Readings::humidity},
-        {"V 1 Voltage", "V", 1, &Readings::voltage},
-        {"I 1 Current", "A", 1, &Readings::current},
-        {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
+        {"T 1 Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
+        {"V 1 Voltage", "V", 1, [](const Readings &r) { return r.voltage; }},
+        {"I 1 Current", "A", 1, [](const Readings &r) { return r.current; }},
+        {"State", [](const Readings &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 

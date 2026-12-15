@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
 #include <mutex>
 #include <optional>
@@ -47,7 +46,7 @@ template <class V> Reading toText(const V &value) {
   if constexpr (IsOptional<V>::value) {
     return value ? toText(*value) : Reading{};
   } else if constexpr (std::is_convertible_v<const V &, const char *>) {
-    const char *text = value; // also a char array member
+    const char *text = value; // also a char array
     if (text == nullptr) {
       return Reading{};
     }
@@ -62,88 +61,52 @@ template <class V> Reading toText(const V &value) {
 
 /// A card with its source type erased: what BoardBase stores
 struct CardDef {
-  using Read = Reading (*)(const CardDef &card, const void *source);
+  using Read = Reading (*)(const void *source);
 
   const char *title;
   const char *unit;
   uint8_t decimals;
   Read read;
-  // The data member pointer the card reads, when it reads one
-  alignas(std::max_align_t) unsigned char member[2 * sizeof(void *)];
-};
-
-/// Turns a pointer to the board's T into a pointer to what a section's cards
-/// read: the member the section names, or the T itself
-struct Projection {
-  using Fn = const void *(*)(const Projection &projection, const void *source);
-
-  Fn fn = nullptr; // null: the cards read the T itself
-  // The data member pointer the section names, when it names one
-  alignas(std::max_align_t) unsigned char member[2 * sizeof(void *)] = {};
-
-  const void *apply(const void *source) const {
-    return fn != nullptr ? fn(*this, source) : source;
-  }
 };
 } // namespace detail
 
-/// A card that reads its value from a T. The source is a data member pointer
-/// (&T::field) or a lambda that takes the T and returns the value; a lambda
-/// must not capture anything. Return a std::optional to show "—" when empty.
+/// A card that reads its value from a T with a lambda:
+/// [](const T &t) { return t.field; }. The lambda must not capture anything.
+/// Return a std::optional to show "—" while it is empty.
 template <class T> class Card : public detail::CardDef {
 public:
-  /// Number card: the source is anything convertible to float
-  template <class S>
-  Card(const char *title, const char *unit, uint8_t decimals, S source)
-      : CardDef{title, unit, decimals, nullptr, {}} {
-    bind<false>(source);
-  }
+  /// Number card: the lambda returns anything convertible to float
+  template <class F>
+  Card(const char *title, const char *unit, uint8_t decimals, F read)
+      : CardDef{title, unit, decimals, bind<false>(read)} {}
 
-  /// Text card: the source is a const char *, a char array or a std::string
-  template <class S>
-  Card(const char *title, S source) : CardDef{title, "", 0, nullptr, {}} {
-    bind<true>(source);
-  }
+  /// Text card: the lambda returns a const char *, a char array or a
+  /// std::string
+  template <class F>
+  Card(const char *title, F read) : CardDef{title, "", 0, bind<true>(read)} {}
 
 private:
-  template <bool Text, class S> void bind(S source) {
-    if constexpr (std::is_member_object_pointer_v<S>) {
-      static_assert(std::is_invocable_v<S, const T &>,
-                    "a card member must belong to the type it reads: the board's "
-                    "type, or the member its section names");
-      static_assert(sizeof(S) <= sizeof(member) &&
-                    std::is_trivially_copyable_v<S>);
-      std::memcpy(member, &source, sizeof(S));
-      read = &readMember<Text, S>;
-    } else {
-      static_assert(std::is_empty_v<S> && std::is_default_constructible_v<S>,
-                    "a card lambda must not capture: read values from the "
-                    "board's type, set with update()");
-      static_assert(std::is_invocable_v<const S &, const T &>,
-                    "a card reads a member (&T::field) or calls a lambda "
-                    "that takes the type it reads: [](auto &t)");
-      read = &readLambda<Text, S>;
-    }
+  template <bool Text, class F> static Read bind(F) {
+    static_assert(!std::is_member_pointer_v<F>,
+                  "a card reads with a lambda, not a member pointer: "
+                  "[](const T &t) { return t.field; }");
+    static_assert(std::is_empty_v<F> && std::is_default_constructible_v<F>,
+                  "a card lambda must not capture: read values from the "
+                  "board's type, set with update()");
+    static_assert(std::is_invocable_v<const F &, const T &>,
+                  "a card lambda takes the board's type: "
+                  "[](const T &t) { return t.field; }");
+    return &readWith<Text, F>;
   }
 
-  template <bool Text, class V> static detail::Reading convert(const V &value) {
+  template <bool Text, class F>
+  static detail::Reading readWith(const void *source) {
+    const auto &value = F{}(*static_cast<const T *>(source));
     if constexpr (Text) {
       return detail::toText(value);
     } else {
       return detail::toNumber(value);
     }
-  }
-
-  template <bool Text, class S>
-  static detail::Reading readMember(const CardDef &card, const void *source) {
-    S member;
-    std::memcpy(&member, card.member, sizeof(S));
-    return convert<Text>(static_cast<const T *>(source)->*member);
-  }
-
-  template <bool Text, class F>
-  static detail::Reading readLambda(const CardDef &, const void *source) {
-    return convert<Text>(F{}(*static_cast<const T *>(source)));
   }
 };
 
@@ -162,9 +125,7 @@ protected:
   /// source is the board's T. It is read only by serializeValues
   BoardBase(const char *title, Style style, const void *source)
       : title(title), style(style), source(source) {}
-  /// projection turns source into what the card reads
-  void add(const detail::CardDef &card, const char *section,
-           const detail::Projection &projection);
+  void add(const detail::CardDef &card, const char *section);
 
   /// Guards the board's T
   mutable std::mutex mutex;
@@ -173,7 +134,6 @@ private:
   struct Entry {
     detail::CardDef card;
     const char *section;
-    detail::Projection projection;
   };
 
   const char *title;
@@ -193,48 +153,19 @@ public:
   using Card = panel::Card<T>;
 
   /// Cards shown together under a heading
-  class Section {
-  public:
-    /// Cards that read the T
+  struct Section {
+    // explicit: a bare {"title", {...}} could be confused with a Card
     explicit Section(const char *title, std::initializer_list<Card> cards)
-        : title(title), cards(cards.begin(), cards.end()) {}
-
-    /// Cards that read a member of the T: {"Title", &T::member, {cards}}.
-    /// They name the member's fields: &Member::field
-    template <class U, class C>
-    explicit Section(const char *title, U C::*member,
-                     std::initializer_list<panel::Card<U>> cards)
-        : title(title), cards(cards.begin(), cards.end()) {
-      using Member = U C::*;
-      static_assert(!std::is_function_v<U> && std::is_base_of_v<C, T>,
-                    "a section reads a data member of the board's type: "
-                    "{\"Title\", &T::member, {cards}}");
-      static_assert(sizeof(Member) <= sizeof(projection.member) &&
-                    std::is_trivially_copyable_v<Member>);
-      std::memcpy(projection.member, &member, sizeof(Member));
-      projection.fn = &project<Member>;
-    }
-
-  private:
-    friend class Board;
-
-    template <class M>
-    static const void *project(const detail::Projection &projection,
-                               const void *source) {
-      M member;
-      std::memcpy(&member, projection.member, sizeof(M));
-      return &(static_cast<const T *>(source)->*member);
-    }
+        : title(title), cards(cards) {}
 
     const char *title;
-    detail::Projection projection;
-    std::vector<detail::CardDef> cards;
+    std::vector<Card> cards;
   };
 
   Board(const char *title, std::initializer_list<Card> cards, Style style = {})
       : BoardBase(title, style, &value) {
     for (const Card &card : cards) {
-      add(card, nullptr, {});
+      add(card, nullptr);
     }
   }
 
@@ -242,8 +173,8 @@ public:
         Style style = {})
       : BoardBase(title, style, &value) {
     for (const Section &section : sections) {
-      for (const detail::CardDef &card : section.cards) {
-        add(card, section.title, section.projection);
+      for (const Card &card : section.cards) {
+        add(card, section.title);
       }
     }
   }
