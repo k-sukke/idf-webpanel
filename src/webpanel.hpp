@@ -3,5 +3,5 @@
 #include "board.hpp"
 
 namespace panel {
-void init(const char *hostname, const Board &board);
+void init(const char *hostname, const BoardBase &board);
 } // namespace panel

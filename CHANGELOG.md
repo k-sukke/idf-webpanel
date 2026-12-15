@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `panel::Board<T>` replaces the string-id `Board`. Each card takes a lambda that reads its value from a `T`, and `Board::update(t)` refreshes every card at once. Card ids are gone, so a mistyped id can no longer slip through.
+- `Board::updateCard` and `Board::updateCardText` are removed. A card with only a title and a lambda shows text.
+- `panel::Section` is now `panel::Section<T>`, also available as `panel::Board<T>::Section`.
+- `panel::init` takes a `panel::BoardBase`, which every `panel::Board<T>` is.
+
 ## 0.0.4
 
 ### Added

@@ -15,7 +15,7 @@ namespace {
 const char *TAG = "webpanel";
 
 httpd_handle_t s_server = nullptr;
-const Board *s_board = nullptr;
+const BoardBase *s_board = nullptr;
 
 void mdns_start(const char *hostname) {
   ESP_ERROR_CHECK(mdns_init());
@@ -80,7 +80,7 @@ void server_setup() {
 }
 } // namespace
 
-void init(const char *hostname, const Board &board) {
+void init(const char *hostname, const BoardBase &board) {
   s_board = &board;
   mdns_start(hostname);
   server_setup();

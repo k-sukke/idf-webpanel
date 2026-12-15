@@ -4,30 +4,11 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace panel {
 constexpr size_t MAX_CARDS = 32;
-
-struct Card {
-  const char *id;
-  const char *title;
-  const char *unit;
-  uint8_t decimals;
-  float value = 0.0f;
-  std::string text = {}; // shown instead of value unless empty
-  const char *section = nullptr; // set by Board from Section::title
-};
-
-/// Cards shown together under a heading
-struct Section {
-  // explicit: a bare {"title", {...}} could be confused with a Card
-  explicit Section(const char *title, std::initializer_list<Card> cards)
-      : title(title), cards(cards) {}
-
-  const char *title;
-  std::vector<Card> cards;
-};
 
 /// Sizes in pixels, shared by all cards
 struct Style {
@@ -38,39 +19,114 @@ struct Style {
   uint16_t page_width = 640;  // maximum. Wider pages fit more cards in a row
 };
 
-class Cards {
-  friend class Board;
+namespace detail {
+/// A card with its source type erased: what BoardBase stores
+struct CardDef {
+  const char *title;
+  const char *unit;
+  uint8_t decimals;
+  float (*number)(const void *source);     // set for a number card
+  std::string (*text)(const void *source); // set for a text card
+};
+} // namespace detail
 
+/// A card that reads its value from a T. Write a lambda that takes the T and
+/// returns the value; it must not capture anything.
+template <class T> class Card : public detail::CardDef {
 public:
-  Cards(std::initializer_list<Card> cards);
-  Cards(std::initializer_list<Section> sections);
-  bool update(const char *id, float value, const char *text);
+  /// Number card: the lambda returns anything convertible to float
+  template <class F>
+  Card(const char *title, const char *unit, uint8_t decimals, F)
+      : CardDef{title, unit, decimals, &readNumber<F>, nullptr} {
+    static_assert(std::is_empty_v<F> && std::is_default_constructible_v<F>,
+                  "a card lambda must not capture: read values from update(t)");
+    static_assert(std::is_invocable_v<const F &, const T &>,
+                  "a card lambda must take the board's type: [](auto &t)");
+  }
+
+  /// Text card: the lambda returns a const char * or a std::string
+  template <class F>
+  Card(const char *title, F)
+      : CardDef{title, "", 0, nullptr, &readText<F>} {
+    static_assert(std::is_empty_v<F> && std::is_default_constructible_v<F>,
+                  "a card lambda must not capture: read values from update(t)");
+    static_assert(std::is_invocable_v<const F &, const T &>,
+                  "a card lambda must take the board's type: [](auto &t)");
+  }
 
 private:
-  void add(const Card &card, const char *section);
-
-  Card cards[MAX_CARDS];
-  size_t count;
+  template <class F> static float readNumber(const void *source) {
+    return static_cast<float>(F{}(*static_cast<const T *>(source)));
+  }
+  template <class F> static std::string readText(const void *source) {
+    return std::string(F{}(*static_cast<const T *>(source)));
+  }
 };
 
-class Board {
+/// Cards shown together under a heading
+template <class T> struct Section {
+  // explicit: a bare {"title", {...}} could be confused with a Card
+  explicit Section(const char *title, std::initializer_list<Card<T>> cards)
+      : title(title), cards(cards) {}
+
+  const char *title;
+  std::vector<Card<T>> cards;
+};
+
+/// The part of a board that does not depend on T. panel::init takes this
+class BoardBase {
 public:
-  Board(const char *title, std::initializer_list<Card> cards, Style style = {})
-      : title(title), cards(cards), style(style) {}
-  Board(const char *title, std::initializer_list<Section> sections,
-        Style style = {})
-      : title(title), cards(sections), style(style) {}
-  /// Show a number, formatted with the card's decimals
-  bool updateCard(const char *id, float value);
-  /// Show a text (e.g. "OK") instead of a number. The text is copied
-  bool updateCardText(const char *id, const char *text);
+  BoardBase(const BoardBase &) = delete;
+  BoardBase &operator=(const BoardBase &) = delete;
+
   /// JSON for the dashboard. Empty when the document could not be built
   std::string serializeLayout() const;
   std::string serializeValues() const;
 
+protected:
+  BoardBase(const char *title, Style style);
+  void add(const detail::CardDef &card, const char *section);
+  /// Call every card's lambda on source and keep the results
+  void read(const void *source);
+
 private:
+  struct Slot {
+    detail::CardDef card;
+    const char *section;
+    float value;
+    std::string text;
+  };
+
   const char *title;
-  Cards cards;
   Style style;
+  Slot slots[MAX_CARDS];
+  size_t count;
+};
+
+/// A dashboard whose cards all read from one T, such as a telemetry struct
+template <class T> class Board : public BoardBase {
+public:
+  using Card = panel::Card<T>;
+  using Section = panel::Section<T>;
+
+  Board(const char *title, std::initializer_list<Card> cards, Style style = {})
+      : BoardBase(title, style) {
+    for (const Card &card : cards) {
+      add(card, nullptr);
+    }
+  }
+
+  Board(const char *title, std::initializer_list<Section> sections,
+        Style style = {})
+      : BoardBase(title, style) {
+    for (const Section &section : sections) {
+      for (const Card &card : section.cards) {
+        add(card, section.title);
+      }
+    }
+  }
+
+  /// Read every card from source. Safe to call from any task
+  void update(const T &source) { read(&source); }
 };
 } // namespace panel

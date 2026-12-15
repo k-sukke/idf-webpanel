@@ -59,21 +59,32 @@ http://sample.local/
 
 ## What the sample does
 
-`examples/panel/main/main.cpp` shows four cards and updates them once per second with dummy values.
+`examples/panel/main/main.cpp` shows five cards and updates them once per second with dummy values.
 
-**1. Declare the dashboard.** Each card has an id, title, unit, and number of decimals:
+**1. Declare the dashboard.** A `panel::Board<T>` reads every card from one `T`, such as a struct of readings. Each card has a title, unit, number of decimals, and a lambda that picks its value out of the `T`:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+struct Readings {
+  float temperature;
+  float humidity;
+  float voltage;
+  float current;
+  bool running;
+};
+
+panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"t_1", "T 1 Temperature", "°C", 1},
-        {"h_1", "H 1 Humidity", "%", 1},
-        {"v_1", "V 1 Voltage", "V", 1},
-        {"i_1", "I 1 Current", "A", 1},
+        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
+        {"V 1 Voltage", "V", 1, [](auto &r) { return r.voltage; }},
+        {"I 1 Current", "A", 1, [](auto &r) { return r.current; }},
+        {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 ```
+
+A card with only a title and a lambda shows text: the lambda returns a `const char *` or a `std::string`. Number lambdas may return any type that converts to `float`. Lambdas must not capture anything; a capture is a compile error.
 
 **2. Start the server.** Once the network is up, start the HTTP server and mDNS at `http://sample.local/`:
 
@@ -81,34 +92,34 @@ panel::Board s_panel = panel::Board{
 panel::init("sample", s_panel);
 ```
 
-**3. Update the values.** Push new readings by card id, from any task:
+**3. Update the values.** Pass a new `Readings` to `update`, from any task. Every card reads its value from it:
 
 ```cpp
-s_panel.updateCard("t_1", static_cast<float>(tick % 100));
+s_panel.update(Readings{.temperature = 21.5f, /* ... */ .running = true});
 ```
 
 ## Customizing the dashboard
 
 These features are not used in the sample. A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
 
-### Text values
-
-Use `updateCardText` to show text instead of a number:
-
-```cpp
-s_panel.updateCardText("state", "Running");
-```
-
 ### Sections
 
-Group cards under headings with `panel::Section`:
+Group cards under headings with `Section`:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+using Panel = panel::Board<Readings>;
+
+Panel s_panel{
     "Sample Board",
     {
-        panel::Section{"Environment", {{"t_1", "Temperature", "°C", 1}, {"h_1", "Humidity", "%", 1}}},
-        panel::Section{"Power", {{"v_1", "Voltage", "V", 1}, {"i_1", "Current", "A", 1}}},
+        Panel::Section{"Environment", {
+            {"Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
+            {"Humidity", "%", 1, [](auto &r) { return r.humidity; }},
+        }},
+        Panel::Section{"Power", {
+            {"Voltage", "V", 1, [](auto &r) { return r.voltage; }},
+            {"Current", "A", 1, [](auto &r) { return r.current; }},
+        }},
     },
 };
 ```
@@ -118,11 +129,11 @@ panel::Board s_panel = panel::Board{
 Pass a `panel::Style` as the last argument to resize all cards at once. Omitted fields keep their defaults:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"t_1", "T 1 Temperature", "°C", 1},
-        {"h_1", "H 1 Humidity", "%", 1},
+        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
     },
     panel::Style{.value_size = 32, .card_width = 200},
 };

@@ -10,13 +10,23 @@
 
 static const char *TAG = "idf-webpanel";
 
-panel::Board s_panel = panel::Board{
+// Everything the dashboard shows, read by the cards below
+struct Readings {
+  float temperature;
+  float humidity;
+  float voltage;
+  float current;
+  bool running;
+};
+
+panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"t_1", "T 1 Temperature", "°C", 1},
-        {"h_1", "H 1 Humidity", "%", 1},
-        {"v_1", "V 1 Voltage", "V", 1},
-        {"i_1", "I 1 Current", "A", 1},
+        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
+        {"V 1 Voltage", "V", 1, [](auto &r) { return r.voltage; }},
+        {"I 1 Current", "A", 1, [](auto &r) { return r.current; }},
+        {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 
@@ -25,10 +35,14 @@ static void metrics_task(void *arg) {
   while (true) {
     tick++;
 
-    s_panel.updateCard("t_1", static_cast<float>(tick % 100));
-    s_panel.updateCard("h_1", static_cast<float>(tick % 100));
-    s_panel.updateCard("v_1", static_cast<float>(tick % 100));
-    s_panel.updateCard("i_1", static_cast<float>(tick % 100));
+    const float dummy = static_cast<float>(tick % 100);
+    s_panel.update(Readings{
+        .temperature = dummy,
+        .humidity = dummy,
+        .voltage = dummy,
+        .current = dummy,
+        .running = (tick / 10) % 2 == 0,
+    });
 
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
