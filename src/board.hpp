@@ -72,39 +72,18 @@ struct CardDef {
   alignas(std::max_align_t) unsigned char member[2 * sizeof(void *)];
 };
 
-/// Turns a pointer to the board's T into a pointer to what a section reads
-using Project = const void *(*)(const void *source);
+/// Turns a pointer to the board's T into a pointer to what a section's cards
+/// read: the member the section names, or the T itself
+struct Projection {
+  using Fn = const void *(*)(const Projection &projection, const void *source);
 
-/// A section with its source type erased: what Board's constructor takes
-class SectionDef {
-public:
-  // Only Board::Section makes one, not a braced list meant for a Card
-  struct Key {
-    explicit Key() = default;
-  };
+  Fn fn = nullptr; // null: the cards read the T itself
+  // The data member pointer the section names, when it names one
+  alignas(std::max_align_t) unsigned char member[2 * sizeof(void *)] = {};
 
-  SectionDef(Key, const char *title, Project project,
-             std::vector<CardDef> cards)
-      : title(title), project(project), cards(std::move(cards)) {}
-
-  const char *title;
-  Project project;
-  std::vector<CardDef> cards;
-};
-
-/// What the cards of a section read: T itself, or the member M points to
-template <class T, class M> struct SectionSource {
-  static_assert(std::is_null_pointer_v<M>,
-                "a section reads a data member of the board's type: "
-                "Section<&T::member>");
-  using Type = T;
-};
-
-template <class T, class U, class C> struct SectionSource<T, U C::*> {
-  static_assert(!std::is_function_v<U> && std::is_base_of_v<C, T>,
-                "a section reads a data member of the board's type: "
-                "Section<&T::member>");
-  using Type = U;
+  const void *apply(const void *source) const {
+    return fn != nullptr ? fn(*this, source) : source;
+  }
 };
 } // namespace detail
 
@@ -130,7 +109,8 @@ private:
   template <bool Text, class S> void bind(S source) {
     if constexpr (std::is_member_object_pointer_v<S>) {
       static_assert(std::is_invocable_v<S, const T &>,
-                    "a card member must belong to the board's type");
+                    "a card member must belong to the type it reads: the board's "
+                    "type, or the member its section names");
       static_assert(sizeof(S) <= sizeof(member) &&
                     std::is_trivially_copyable_v<S>);
       std::memcpy(member, &source, sizeof(S));
@@ -141,7 +121,7 @@ private:
                     "board's type, set with update()");
       static_assert(std::is_invocable_v<const S &, const T &>,
                     "a card reads a member (&T::field) or calls a lambda "
-                    "that takes the board's type: [](auto &t)");
+                    "that takes the type it reads: [](auto &t)");
       read = &readLambda<Text, S>;
     }
   }
@@ -182,9 +162,9 @@ protected:
   /// source is the board's T. It is read only by serializeValues
   BoardBase(const char *title, Style style, const void *source)
       : title(title), style(style), source(source) {}
-  /// project, when not null, turns source into what the card reads
+  /// projection turns source into what the card reads
   void add(const detail::CardDef &card, const char *section,
-           detail::Project project);
+           const detail::Projection &projection);
 
   /// Guards the board's T
   mutable std::mutex mutex;
@@ -193,7 +173,7 @@ private:
   struct Entry {
     detail::CardDef card;
     const char *section;
-    detail::Project project;
+    detail::Projection projection;
   };
 
   const char *title;
@@ -212,47 +192,58 @@ template <class T> class Board : public BoardBase {
 public:
   using Card = panel::Card<T>;
 
-  /// Cards shown together under a heading. Section<&T::member> reads its
-  /// cards from that member, so they name its fields: &Member::field
-  template <auto Member = nullptr> class Section : public detail::SectionDef {
+  /// Cards shown together under a heading
+  class Section {
   public:
-    /// What the cards read: T, or the type of the member
-    using Source = typename detail::SectionSource<T, decltype(Member)>::Type;
+    /// Cards that read the T
+    explicit Section(const char *title, std::initializer_list<Card> cards)
+        : title(title), cards(cards.begin(), cards.end()) {}
 
-    // explicit: a bare {"title", {...}} could be confused with a Card
-    explicit Section(const char *title,
-                     std::initializer_list<panel::Card<Source>> cards)
-        : SectionDef(Key{}, title, &project, {cards.begin(), cards.end()}) {}
+    /// Cards that read a member of the T: {"Title", &T::member, {cards}}.
+    /// They name the member's fields: &Member::field
+    template <class U, class C>
+    explicit Section(const char *title, U C::*member,
+                     std::initializer_list<panel::Card<U>> cards)
+        : title(title), cards(cards.begin(), cards.end()) {
+      using Member = U C::*;
+      static_assert(!std::is_function_v<U> && std::is_base_of_v<C, T>,
+                    "a section reads a data member of the board's type: "
+                    "{\"Title\", &T::member, {cards}}");
+      static_assert(sizeof(Member) <= sizeof(projection.member) &&
+                    std::is_trivially_copyable_v<Member>);
+      std::memcpy(projection.member, &member, sizeof(Member));
+      projection.fn = &project<Member>;
+    }
 
   private:
-    static const void *project(const void *source) {
-      if constexpr (std::is_null_pointer_v<decltype(Member)>) {
-        return source;
-      } else {
-        return &(static_cast<const T *>(source)->*Member);
-      }
-    }
-  };
+    friend class Board;
 
-  // Section{...} without a member reads T. Compilers do not take the default
-  // argument when the cards' type depends on it, so say it here
-  explicit Section(const char *, std::initializer_list<Card>)
-      -> Section<nullptr>;
+    template <class M>
+    static const void *project(const detail::Projection &projection,
+                               const void *source) {
+      M member;
+      std::memcpy(&member, projection.member, sizeof(M));
+      return &(static_cast<const T *>(source)->*member);
+    }
+
+    const char *title;
+    detail::Projection projection;
+    std::vector<detail::CardDef> cards;
+  };
 
   Board(const char *title, std::initializer_list<Card> cards, Style style = {})
       : BoardBase(title, style, &value) {
     for (const Card &card : cards) {
-      add(card, nullptr, nullptr);
+      add(card, nullptr, {});
     }
   }
 
-  /// Sections may read different members: {Section{...}, Section<&T::a>{...}}
-  Board(const char *title,
-        std::initializer_list<detail::SectionDef> sections, Style style = {})
+  Board(const char *title, std::initializer_list<Section> sections,
+        Style style = {})
       : BoardBase(title, style, &value) {
-    for (const detail::SectionDef &section : sections) {
+    for (const Section &section : sections) {
       for (const detail::CardDef &card : section.cards) {
-        add(card, section.title, section.project);
+        add(card, section.title, section.projection);
       }
     }
   }

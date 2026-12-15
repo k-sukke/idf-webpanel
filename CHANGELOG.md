@@ -7,7 +7,7 @@
 - `panel::Board<T>` replaces the string-id `Board`. The board keeps one `T`, and each card reads its value from it through a data member pointer (`&T::field`) or a lambda. Card ids are gone, so a mistyped card is a compile error.
 - `Board::update` takes a lambda that changes part of the `T`, or a whole new `T`. Cards read the `T` only when the page asks for values.
 - `Board::updateCard` and `Board::updateCardText` are removed. A card with only a title and a source shows text.
-- `panel::Section` is now `panel::Board<T>::Section`. `Section<&T::member>` reads its cards from a member of the `T`, so cards of a nested struct take its fields: `&Member::field`.
+- `panel::Section` is now `panel::Board<T>::Section`. `Section{"Title", &T::member, {cards}}` reads its cards from a member of the `T`, so cards of a nested struct take its fields: `&Member::field`.
 - `panel::init` takes a `panel::BoardBase`, which every `panel::Board<T>` is.
 - A board holds any number of cards. `panel::MAX_CARDS` is removed.
 - Boards cannot be copied, because `panel::init` keeps a pointer to the board.

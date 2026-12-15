@@ -19,8 +19,8 @@ std::string idOf(size_t index) { return "c" + std::to_string(index); }
 } // namespace
 
 void BoardBase::add(const detail::CardDef &card, const char *section,
-                    detail::Project project) {
-  entries.push_back(Entry{card, section, project});
+                    const detail::Projection &projection) {
+  entries.push_back(Entry{card, section, projection});
 }
 
 std::string BoardBase::serializeLayout() const {
@@ -54,8 +54,8 @@ std::string BoardBase::serializeValues() const {
     std::lock_guard<std::mutex> lock(mutex);
     for (size_t i = 0; i < entries.size(); ++i) {
       const Entry &entry = entries[i];
-      const void *from = entry.project ? entry.project(source) : source;
-      const detail::Reading reading = entry.card.read(entry.card, from);
+      const detail::Reading reading =
+          entry.card.read(entry.card, entry.projection.apply(source));
       JsonObject obj = arr.add<JsonObject>();
       obj["id"] = idOf(i);
       // A card with neither value nor text is drawn as "—"

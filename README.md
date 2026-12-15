@@ -170,7 +170,7 @@ Panel s_panel{
 };
 ```
 
-When the `T` nests structs, `Section<&T::member>` reads its cards from that member. Its cards name the member's fields, the same way as cards of a flat `T`:
+When the `T` nests structs, pass a member before the cards. The cards then name that member's fields, the same way as cards of a flat `T`:
 
 ```cpp
 struct Temperatures {
@@ -191,7 +191,7 @@ Panel s_panel{
         Panel::Section{"System", {
             {"Link", [](auto &t) { return t.link_ok ? "OK" : "Lost"; }},
         }},
-        Panel::Section<&Telemetry::temperatures>{"Temperatures", {
+        Panel::Section{"Temperatures", &Telemetry::temperatures, {
             {"Heatsink", "°C", 0, &Temperatures::heatsink},
             {"Transformer", "°C", 0, &Temperatures::transformer},
         }},
