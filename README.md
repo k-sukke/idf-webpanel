@@ -12,7 +12,7 @@ See [CHANGELOG.md](https://github.com/k-sukke/idf-webpanel/blob/main/CHANGELOG.m
 ## Installation
 
 ```bash
-idf.py add-dependency "kei-abe/webpanel^0.0.4"
+idf.py add-dependency "kei-abe/webpanel^0.0.5"
 ```
 
 Initialize NVS, `esp_netif` and the default event loop, then call `panel::init` once. The panel does not set up Wi-Fi; see `examples/panel/main/main.cpp`.

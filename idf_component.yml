@@ -1,5 +1,5 @@
 ## IDF Component Manager
-version: "0.0.4"
+version: "0.0.5"
 description: "Simple HTTP metrics dashboard for ESP-IDF with mDNS discovery"
 url: "https://github.com/k-sukke/idf-webpanel"
 repository: "https://github.com/k-sukke/idf-webpanel.git"

@@ -87,8 +87,8 @@ public:
 
 private:
   template <bool Text, class F> static Read bind(F) {
-    static_assert(!std::is_member_pointer_v<F>,
-                  "a card reads with a lambda, not a member pointer: "
+    static_assert(std::is_class_v<F>,
+                  "a card reads with a lambda: "
                   "[](const T &t) { return t.field; }");
     static_assert(std::is_empty_v<F> && std::is_default_constructible_v<F>,
                   "a card lambda must not capture: read values from the "
