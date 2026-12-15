@@ -197,7 +197,8 @@
         const decimals = decimalsById.get(metric.id) ?? 1;
         const isText = typeof metric.text === "string";
         valueEl.classList.toggle("metric-text", isText);
-        valueEl.textContent = isText ? metric.text : Number(metric.value).toFixed(decimals);
+        const isNumber = typeof metric.value === "number";
+        valueEl.textContent = isText ? metric.text : isNumber ? metric.value.toFixed(decimals) : "—";
       }
     }
 

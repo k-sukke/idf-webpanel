@@ -4,10 +4,18 @@
 
 ### Changed
 
-- `panel::Board<T>` replaces the string-id `Board`. Each card takes a lambda that reads its value from a `T`, and `Board::update(t)` refreshes every card at once. Card ids are gone, so a mistyped id can no longer slip through.
-- `Board::updateCard` and `Board::updateCardText` are removed. A card with only a title and a lambda shows text.
+- `panel::Board<T>` replaces the string-id `Board`. The board keeps one `T`, and each card reads its value from it through a data member pointer (`&T::field`) or a lambda. Card ids are gone, so a mistyped card is a compile error.
+- `Board::update` takes a lambda that changes part of the `T`, or a whole new `T`. Cards read the `T` only when the page asks for values.
+- `Board::updateCard` and `Board::updateCardText` are removed. A card with only a title and a source shows text.
 - `panel::Section` is now `panel::Section<T>`, also available as `panel::Board<T>::Section`.
 - `panel::init` takes a `panel::BoardBase`, which every `panel::Board<T>` is.
+- A board holds any number of cards. `panel::MAX_CARDS` is removed.
+- Boards cannot be copied, because `panel::init` keeps a pointer to the board.
+- Lambda sources need C++20.
+
+### Added
+
+- A card source may return a `std::optional`; the card shows "—" while it is empty. A null `const char *` or a number that is not finite also shows "—".
 
 ## 0.0.4
 

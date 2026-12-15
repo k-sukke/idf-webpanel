@@ -22,10 +22,10 @@ struct Readings {
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
-        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
-        {"V 1 Voltage", "V", 1, [](auto &r) { return r.voltage; }},
-        {"I 1 Current", "A", 1, [](auto &r) { return r.current; }},
+        {"T 1 Temperature", "°C", 1, &Readings::temperature},
+        {"H 1 Humidity", "%", 1, &Readings::humidity},
+        {"V 1 Voltage", "V", 1, &Readings::voltage},
+        {"I 1 Current", "A", 1, &Readings::current},
         {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
@@ -36,13 +36,17 @@ static void metrics_task(void *arg) {
     tick++;
 
     const float dummy = static_cast<float>(tick % 100);
-    s_panel.update(Readings{
-        .temperature = dummy,
-        .humidity = dummy,
-        .voltage = dummy,
-        .current = dummy,
-        .running = (tick / 10) % 2 == 0,
+    s_panel.update([&](Readings &r) {
+      r.temperature = dummy;
+      r.humidity = dummy;
+      r.voltage = dummy;
+      r.current = dummy;
     });
+
+    // Another task could own this field: update changes only what it sets
+    if (tick % 10 == 0) {
+      s_panel.update([&](Readings &r) { r.running = !r.running; });
+    }
 
     vTaskDelay(pdMS_TO_TICKS(1000));
   }

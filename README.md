@@ -61,7 +61,7 @@ http://sample.local/
 
 `examples/panel/main/main.cpp` shows five cards and updates them once per second with dummy values.
 
-**1. Declare the dashboard.** A `panel::Board<T>` reads every card from one `T`, such as a struct of readings. Each card has a title, unit, number of decimals, and a lambda that picks its value out of the `T`:
+**1. Declare the dashboard.** A `panel::Board<T>` keeps one `T`, such as a struct of readings, and every card reads its value from it. Each card has a title, unit, number of decimals, and the member it shows:
 
 ```cpp
 struct Readings {
@@ -75,16 +75,16 @@ struct Readings {
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
-        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
-        {"V 1 Voltage", "V", 1, [](auto &r) { return r.voltage; }},
-        {"I 1 Current", "A", 1, [](auto &r) { return r.current; }},
+        {"T 1 Temperature", "°C", 1, &Readings::temperature},
+        {"H 1 Humidity", "%", 1, &Readings::humidity},
+        {"V 1 Voltage", "V", 1, &Readings::voltage},
+        {"I 1 Current", "A", 1, &Readings::current},
         {"State", [](auto &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 ```
 
-A card with only a title and a lambda shows text: the lambda returns a `const char *` or a `std::string`. Number lambdas may return any type that converts to `float`. Lambdas must not capture anything; a capture is a compile error.
+A card reads a member (`&Readings::temperature`) or calls a lambda that takes the `T` and returns the value. A card with only a title and a source shows text. Mistyped members are compile errors.
 
 **2. Start the server.** Once the network is up, start the HTTP server and mDNS at `http://sample.local/`:
 
@@ -92,15 +92,61 @@ A card with only a title and a lambda shows text: the lambda returns a `const ch
 panel::init("sample", s_panel);
 ```
 
-**3. Update the values.** Pass a new `Readings` to `update`, from any task. Every card reads its value from it:
+**3. Update the values.** From any task, change the fields you own with a lambda. The other fields keep their values:
 
 ```cpp
-s_panel.update(Readings{.temperature = 21.5f, /* ... */ .running = true});
+s_panel.update([&](Readings &r) {
+  r.temperature = 21.5f;
+  r.humidity = 40.0f;
+});
 ```
+
+Cards read the `T` only when the page asks for values, about once per second.
 
 ## Customizing the dashboard
 
-These features are not used in the sample. A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+These features are not used in the sample.
+
+### Card sources
+
+| Card | Source returns |
+| --- | --- |
+| Number: `{title, unit, decimals, source}` | Anything that converts to `float` (`int`, `bool`, ...) |
+| Text: `{title, source}` | `const char *`, a `char` array or `std::string` |
+
+The source is a data member pointer or a lambda. A lambda must not capture anything; a capture is a compile error. Read other state by putting it in the `T`.
+
+A source may return a `std::optional`: the card shows "—" while it is empty, for example before a sensor's first reading. A null `const char *` and a number that is not finite (NaN, infinity) also show "—".
+
+```cpp
+struct Readings {
+  std::optional<float> temperature; // "—" until the first reading
+  char firmware[16];
+};
+
+panel::Board<Readings> s_panel{
+    "Sample Board",
+    {
+        {"Temperature", "°C", 1, &Readings::temperature},
+        {"Temperature", "°F", 1, [](auto &r) -> std::optional<float> {
+           if (!r.temperature) return std::nullopt;
+           return *r.temperature * 1.8f + 32.0f;
+         }},
+        {"Firmware", &Readings::firmware},
+    },
+};
+```
+
+### Updating
+
+`update` takes either a lambda that changes part of the `T`, or a whole new `T`:
+
+```cpp
+s_panel.update([&](Readings &r) { r.running = true; });  // only this field
+s_panel.update(Readings{.temperature = 21.5f});          // every field
+```
+
+The lambda runs with the board locked: keep it short, and do not call `update` from it. `update` cannot be called from an ISR.
 
 ### Sections
 
@@ -113,12 +159,12 @@ Panel s_panel{
     "Sample Board",
     {
         Panel::Section{"Environment", {
-            {"Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
-            {"Humidity", "%", 1, [](auto &r) { return r.humidity; }},
+            {"Temperature", "°C", 1, &Readings::temperature},
+            {"Humidity", "%", 1, &Readings::humidity},
         }},
         Panel::Section{"Power", {
-            {"Voltage", "V", 1, [](auto &r) { return r.voltage; }},
-            {"Current", "A", 1, [](auto &r) { return r.current; }},
+            {"Voltage", "V", 1, &Readings::voltage},
+            {"Current", "A", 1, &Readings::current},
         }},
     },
 };
@@ -132,8 +178,8 @@ Pass a `panel::Style` as the last argument to resize all cards at once. Omitted 
 panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"T 1 Temperature", "°C", 1, [](auto &r) { return r.temperature; }},
-        {"H 1 Humidity", "%", 1, [](auto &r) { return r.humidity; }},
+        {"T 1 Temperature", "°C", 1, &Readings::temperature},
+        {"H 1 Humidity", "%", 1, &Readings::humidity},
     },
     panel::Style{.value_size = 32, .card_width = 200},
 };
