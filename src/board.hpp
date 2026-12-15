@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace panel {
@@ -70,6 +71,41 @@ struct CardDef {
   // The data member pointer the card reads, when it reads one
   alignas(std::max_align_t) unsigned char member[2 * sizeof(void *)];
 };
+
+/// Turns a pointer to the board's T into a pointer to what a section reads
+using Project = const void *(*)(const void *source);
+
+/// A section with its source type erased: what Board's constructor takes
+class SectionDef {
+public:
+  // Only Board::Section makes one, not a braced list meant for a Card
+  struct Key {
+    explicit Key() = default;
+  };
+
+  SectionDef(Key, const char *title, Project project,
+             std::vector<CardDef> cards)
+      : title(title), project(project), cards(std::move(cards)) {}
+
+  const char *title;
+  Project project;
+  std::vector<CardDef> cards;
+};
+
+/// What the cards of a section read: T itself, or the member M points to
+template <class T, class M> struct SectionSource {
+  static_assert(std::is_null_pointer_v<M>,
+                "a section reads a data member of the board's type: "
+                "Section<&T::member>");
+  using Type = T;
+};
+
+template <class T, class U, class C> struct SectionSource<T, U C::*> {
+  static_assert(!std::is_function_v<U> && std::is_base_of_v<C, T>,
+                "a section reads a data member of the board's type: "
+                "Section<&T::member>");
+  using Type = U;
+};
 } // namespace detail
 
 /// A card that reads its value from a T. The source is a data member pointer
@@ -131,16 +167,6 @@ private:
   }
 };
 
-/// Cards shown together under a heading
-template <class T> struct Section {
-  // explicit: a bare {"title", {...}} could be confused with a Card
-  explicit Section(const char *title, std::initializer_list<Card<T>> cards)
-      : title(title), cards(cards) {}
-
-  const char *title;
-  std::vector<Card<T>> cards;
-};
-
 /// The part of a board that does not depend on T. panel::init takes this
 class BoardBase {
 public:
@@ -156,7 +182,9 @@ protected:
   /// source is the board's T. It is read only by serializeValues
   BoardBase(const char *title, Style style, const void *source)
       : title(title), style(style), source(source) {}
-  void add(const detail::CardDef &card, const char *section);
+  /// project, when not null, turns source into what the card reads
+  void add(const detail::CardDef &card, const char *section,
+           detail::Project project);
 
   /// Guards the board's T
   mutable std::mutex mutex;
@@ -165,6 +193,7 @@ private:
   struct Entry {
     detail::CardDef card;
     const char *section;
+    detail::Project project;
   };
 
   const char *title;
@@ -182,21 +211,48 @@ template <class T> class Board : public BoardBase {
 
 public:
   using Card = panel::Card<T>;
-  using Section = panel::Section<T>;
+
+  /// Cards shown together under a heading. Section<&T::member> reads its
+  /// cards from that member, so they name its fields: &Member::field
+  template <auto Member = nullptr> class Section : public detail::SectionDef {
+  public:
+    /// What the cards read: T, or the type of the member
+    using Source = typename detail::SectionSource<T, decltype(Member)>::Type;
+
+    // explicit: a bare {"title", {...}} could be confused with a Card
+    explicit Section(const char *title,
+                     std::initializer_list<panel::Card<Source>> cards)
+        : SectionDef(Key{}, title, &project, {cards.begin(), cards.end()}) {}
+
+  private:
+    static const void *project(const void *source) {
+      if constexpr (std::is_null_pointer_v<decltype(Member)>) {
+        return source;
+      } else {
+        return &(static_cast<const T *>(source)->*Member);
+      }
+    }
+  };
+
+  // Section{...} without a member reads T. Compilers do not take the default
+  // argument when the cards' type depends on it, so say it here
+  explicit Section(const char *, std::initializer_list<Card>)
+      -> Section<nullptr>;
 
   Board(const char *title, std::initializer_list<Card> cards, Style style = {})
       : BoardBase(title, style, &value) {
     for (const Card &card : cards) {
-      add(card, nullptr);
+      add(card, nullptr, nullptr);
     }
   }
 
-  Board(const char *title, std::initializer_list<Section> sections,
-        Style style = {})
+  /// Sections may read different members: {Section{...}, Section<&T::a>{...}}
+  Board(const char *title,
+        std::initializer_list<detail::SectionDef> sections, Style style = {})
       : BoardBase(title, style, &value) {
-    for (const Section &section : sections) {
-      for (const Card &card : section.cards) {
-        add(card, section.title);
+    for (const detail::SectionDef &section : sections) {
+      for (const detail::CardDef &card : section.cards) {
+        add(card, section.title, section.project);
       }
     }
   }

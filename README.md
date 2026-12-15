@@ -170,6 +170,37 @@ Panel s_panel{
 };
 ```
 
+When the `T` nests structs, `Section<&T::member>` reads its cards from that member. Its cards name the member's fields, the same way as cards of a flat `T`:
+
+```cpp
+struct Temperatures {
+  int8_t heatsink;
+  int8_t transformer;
+};
+
+struct Telemetry {
+  Temperatures temperatures;
+  bool link_ok;
+};
+
+using Panel = panel::Board<Telemetry>;
+
+Panel s_panel{
+    "C2000",
+    {
+        Panel::Section{"System", {
+            {"Link", [](auto &t) { return t.link_ok ? "OK" : "Lost"; }},
+        }},
+        Panel::Section<&Telemetry::temperatures>{"Temperatures", {
+            {"Heatsink", "°C", 0, &Temperatures::heatsink},
+            {"Transformer", "°C", 0, &Temperatures::transformer},
+        }},
+    },
+};
+```
+
+A lambda in such a section takes the member: `[](auto &temps) { ... }`. A section reads one level down; for deeper fields, use a lambda.
+
 ### Sizes
 
 Pass a `panel::Style` as the last argument to resize all cards at once. Omitted fields keep their defaults:
