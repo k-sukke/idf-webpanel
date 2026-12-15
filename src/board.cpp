@@ -1,14 +1,11 @@
 #include "board.hpp"
 
-#include <cstring>
-#include <mutex>
+#include <cmath>
 
 #include <ArduinoJson.h>
 
 namespace panel {
 namespace {
-std::mutex s_mutex;
-
 std::string toString(const JsonDocument &doc) {
   std::string json;
   if (!doc.overflowed()) {
@@ -16,57 +13,16 @@ std::string toString(const JsonDocument &doc) {
   }
   return json;
 }
+
+// The dashboard matches layout and values by this id
+std::string idOf(size_t index) { return "c" + std::to_string(index); }
+} // namespace
+
+void BoardBase::add(const detail::CardDef &card, const char *section) {
+  entries.push_back(Entry{card, section});
 }
 
-Cards::Cards(std::initializer_list<Card> items) : cards{}, count(0) {
-  for (const Card &card : items) {
-    add(card, nullptr);
-  }
-}
-
-Cards::Cards(std::initializer_list<Section> sections) : cards{}, count(0) {
-  for (const Section &section : sections) {
-    for (const Card &card : section.cards) {
-      add(card, section.title);
-    }
-  }
-}
-
-void Cards::add(const Card &card, const char *section) {
-  if (count >= MAX_CARDS) {
-    return;
-  }
-  cards[count] = card;
-  cards[count].value = 0.0f;
-  cards[count].section = section;
-  ++count;
-}
-
-bool Cards::update(const char *id, float value, const char *text) {
-  if (id == nullptr || text == nullptr) {
-    return false;
-  }
-
-  std::lock_guard<std::mutex> lock(s_mutex);
-  for (size_t i = 0; i < count; ++i) {
-    if (cards[i].id != nullptr && std::strcmp(cards[i].id, id) == 0) {
-      cards[i].value = value;
-      cards[i].text = text;
-      return true;
-    }
-  }
-  return false;
-}
-
-bool Board::updateCard(const char *id, float value) {
-  return cards.update(id, value, "");
-}
-
-bool Board::updateCardText(const char *id, const char *text) {
-  return cards.update(id, 0.0f, text);
-}
-
-std::string Board::serializeLayout() const {
+std::string BoardBase::serializeLayout() const {
   JsonDocument doc;
   doc["title"] = title;
   JsonObject sizes = doc["style"].to<JsonObject>();
@@ -76,33 +32,36 @@ std::string Board::serializeLayout() const {
   sizes["card-padding"] = style.card_padding;
   sizes["page-width"] = style.page_width;
   JsonArray arr = doc["metrics"].to<JsonArray>();
-  for (size_t i = 0; i < cards.count; ++i) {
-    const Card &card = cards.cards[i];
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const Entry &entry = entries[i];
     JsonObject obj = arr.add<JsonObject>();
-    obj["id"] = card.id;
-    obj["title"] = card.title;
-    obj["unit"] = card.unit;
-    obj["decimals"] = card.decimals;
-    if (card.section != nullptr) {
-      obj["section"] = card.section;
+    obj["id"] = idOf(i);
+    obj["title"] = entry.card.title;
+    obj["unit"] = entry.card.unit;
+    obj["decimals"] = entry.card.decimals;
+    if (entry.section != nullptr) {
+      obj["section"] = entry.section;
     }
   }
   return toString(doc);
 }
 
-std::string Board::serializeValues() const {
+std::string BoardBase::serializeValues() const {
   JsonDocument doc;
   JsonArray arr = doc["metrics"].to<JsonArray>();
   {
-    std::lock_guard<std::mutex> lock(s_mutex);
-    for (size_t i = 0; i < cards.count; ++i) {
-      const Card &card = cards.cards[i];
+    std::lock_guard<std::mutex> lock(mutex);
+    for (size_t i = 0; i < entries.size(); ++i) {
+      const Entry &entry = entries[i];
+      const detail::Reading reading = entry.card.read(source);
       JsonObject obj = arr.add<JsonObject>();
-      obj["id"] = card.id;
-      if (card.text.empty()) {
-        obj["value"] = card.value;
-      } else {
-        obj["text"] = card.text;
+      obj["id"] = idOf(i);
+      // A card with neither value nor text is drawn as "—"
+      if (reading.kind == detail::Reading::Kind::Number &&
+          std::isfinite(reading.number)) {
+        obj["value"] = reading.number;
+      } else if (reading.kind == detail::Reading::Kind::Text) {
+        obj["text"] = reading.text;
       }
     }
   }

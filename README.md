@@ -12,7 +12,7 @@ See [CHANGELOG.md](https://github.com/k-sukke/idf-webpanel/blob/main/CHANGELOG.m
 ## Installation
 
 ```bash
-idf.py add-dependency "kei-abe/webpanel^0.0.4"
+idf.py add-dependency "kei-abe/webpanel^0.0.5"
 ```
 
 Initialize NVS, `esp_netif` and the default event loop, then call `panel::init` once. The panel does not set up Wi-Fi; see `examples/panel/main/main.cpp`.
@@ -59,21 +59,32 @@ http://sample.local/
 
 ## What the sample does
 
-`examples/panel/main/main.cpp` shows four cards and updates them once per second with dummy values.
+`examples/panel/main/main.cpp` shows five cards and updates them once per second with dummy values.
 
-**1. Declare the dashboard.** Each card has an id, title, unit, and number of decimals:
+**1. Declare the dashboard.** A `panel::Board<T>` keeps one `T`, such as a struct of readings, and every card reads its value from it. Each card has a title, unit, number of decimals, and a lambda that returns the value from the `T`:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+struct Readings {
+  float temperature;
+  float humidity;
+  float voltage;
+  float current;
+  bool running;
+};
+
+panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"t_1", "T 1 Temperature", "°C", 1},
-        {"h_1", "H 1 Humidity", "%", 1},
-        {"v_1", "V 1 Voltage", "V", 1},
-        {"i_1", "I 1 Current", "A", 1},
+        {"T 1 Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
+        {"V 1 Voltage", "V", 1, [](const Readings &r) { return r.voltage; }},
+        {"I 1 Current", "A", 1, [](const Readings &r) { return r.current; }},
+        {"State", [](const Readings &r) { return r.running ? "Running" : "Stopped"; }},
     },
 };
 ```
+
+A card with only a title and a lambda shows text. Mistyped fields are compile errors.
 
 **2. Start the server.** Once the network is up, start the HTTP server and mDNS at `http://sample.local/`:
 
@@ -81,34 +92,109 @@ panel::Board s_panel = panel::Board{
 panel::init("sample", s_panel);
 ```
 
-**3. Update the values.** Push new readings by card id, from any task:
+**3. Update the values.** From any task, change the fields you own with a lambda. The other fields keep their values:
 
 ```cpp
-s_panel.updateCard("t_1", static_cast<float>(tick % 100));
+s_panel.update([&](Readings &r) {
+  r.temperature = 21.5f;
+  r.humidity = 40.0f;
+});
 ```
+
+Cards read the `T` only when the page asks for values, about once per second.
 
 ## Customizing the dashboard
 
-These features are not used in the sample. A `Board` holds up to 32 cards (`panel::MAX_CARDS`).
+These features are not used in the sample.
 
-### Text values
+### Card lambdas
 
-Use `updateCardText` to show text instead of a number:
+| Card | Lambda returns |
+| --- | --- |
+| Number: `{title, unit, decimals, lambda}` | Anything that converts to `float` (`int`, `bool`, ...) |
+| Text: `{title, lambda}` | `const char *`, a `char` array or `std::string` |
+
+The lambda takes the `T` and must not capture anything; a capture is a compile error. Read other state by putting it in the `T`. Naming the type (`const Readings &r`) rather than `auto &r` lets the editor complete the fields.
+
+A lambda may return a `std::optional`: the card shows "—" while it is empty, for example before a sensor's first reading. A null `const char *` and a number that is not finite (NaN, infinity) also show "—".
 
 ```cpp
-s_panel.updateCardText("state", "Running");
+struct Readings {
+  std::optional<float> temperature; // "—" until the first reading
+  char firmware[16];
+};
+
+panel::Board<Readings> s_panel{
+    "Sample Board",
+    {
+        {"Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"Temperature", "°F", 1, [](const Readings &r) -> std::optional<float> {
+           if (!r.temperature) return std::nullopt;
+           return *r.temperature * 1.8f + 32.0f;
+         }},
+        {"Firmware", [](const Readings &r) { return r.firmware; }},
+    },
+};
 ```
+
+### Updating
+
+`update` takes either a lambda that changes part of the `T`, or a whole new `T`:
+
+```cpp
+s_panel.update([&](Readings &r) { r.running = true; });  // only this field
+s_panel.update(Readings{.temperature = 21.5f});          // every field
+```
+
+The lambda runs with the board locked: keep it short, and do not call `update` from it. `update` cannot be called from an ISR.
 
 ### Sections
 
-Group cards under headings with `panel::Section`:
+Group cards under headings with `Section`:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+using Panel = panel::Board<Readings>;
+
+Panel s_panel{
     "Sample Board",
     {
-        panel::Section{"Environment", {{"t_1", "Temperature", "°C", 1}, {"h_1", "Humidity", "%", 1}}},
-        panel::Section{"Power", {{"v_1", "Voltage", "V", 1}, {"i_1", "Current", "A", 1}}},
+        Panel::Section{"Environment", {
+            {"Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+            {"Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
+        }},
+        Panel::Section{"Power", {
+            {"Voltage", "V", 1, [](const Readings &r) { return r.voltage; }},
+            {"Current", "A", 1, [](const Readings &r) { return r.current; }},
+        }},
+    },
+};
+```
+
+When the `T` nests structs, a lambda reads nested fields directly:
+
+```cpp
+struct Temperatures {
+  int8_t heatsink;
+  int8_t transformer;
+};
+
+struct Telemetry {
+  Temperatures temperatures;
+  bool link_ok;
+};
+
+using Panel = panel::Board<Telemetry>;
+
+Panel s_panel{
+    "C2000",
+    {
+        Panel::Section{"System", {
+            {"Link", [](const Telemetry &t) { return t.link_ok ? "OK" : "Lost"; }},
+        }},
+        Panel::Section{"Temperatures", {
+            {"Heatsink", "°C", 0, [](const Telemetry &t) { return t.temperatures.heatsink; }},
+            {"Transformer", "°C", 0, [](const Telemetry &t) { return t.temperatures.transformer; }},
+        }},
     },
 };
 ```
@@ -118,11 +204,11 @@ panel::Board s_panel = panel::Board{
 Pass a `panel::Style` as the last argument to resize all cards at once. Omitted fields keep their defaults:
 
 ```cpp
-panel::Board s_panel = panel::Board{
+panel::Board<Readings> s_panel{
     "Sample Board",
     {
-        {"t_1", "T 1 Temperature", "°C", 1},
-        {"h_1", "H 1 Humidity", "%", 1},
+        {"T 1 Temperature", "°C", 1, [](const Readings &r) { return r.temperature; }},
+        {"H 1 Humidity", "%", 1, [](const Readings &r) { return r.humidity; }},
     },
     panel::Style{.value_size = 32, .card_width = 200},
 };
